@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en" data-register="blueprint">
+<head>
+<title>ShopLedger · How an order becomes a bill</title>
+<link rel="stylesheet" href="kit.css" data-ve-kit>
+<style>
+:root { --accent: light-dark(#08735e, #7cddbf); }
+.masthead { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); border-bottom: 1px solid var(--border-bright); padding-bottom: var(--s-3); margin-bottom: var(--s-6); }
+.masthead p { margin: 0; }
+.masthead a, .file-name { overflow-wrap: anywhere; }
+.masthead a { color: var(--accent); }
+.mobile-hint { display: none; }
+.module-map { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-5); }
+.module-map h3 { margin: 0 0 var(--s-2); }
+.module-map dl { margin: 0; }
+.module-map dl div { padding: var(--s-2) 0; border-top: 1px solid var(--border); }
+.module-map dd { margin: 0; color: var(--text-dim); font-size: var(--t-small); }
+.receipt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--s-6); align-items: center; padding: var(--s-4); }
+.receipt { margin: 0; font-variant-numeric: tabular-nums; }
+.receipt div { display: flex; justify-content: space-between; gap: var(--s-3); border-bottom: 1px solid var(--border); padding: var(--s-2) 0; }
+.receipt dd { margin: 0; white-space: nowrap; }
+.receipt .amount { border-bottom: 0; color: var(--accent); font-weight: 700; }
+.chart-note { margin: 0 0 var(--s-3); }
+@media (max-width: 720px) {
+  .module-map, .receipt-grid { grid-template-columns: 1fr; }
+  .mobile-hint { display: block; color: var(--text-dim); font-size: var(--t-small); margin: 0 0 var(--s-2); }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="masthead">
+    <p class="eyebrow">ShopLedger</p>
+    <a href="https://github.com/programmer290399/shopledger-legacy-workshop">Source on GitHub</a>
+  </div>
+  <h1>How an order becomes a bill</h1>
+  <p class="lead">A browser sends a cart to Express. Checkout checks stock, computes GST, and saves the sale to a local JSON file.</p>
+</header>
+
+<figure id="architecture">
+  <p class="mobile-hint">Scroll the diagram to follow all connections.</p>
+  <ve-flow label="The till runs in the browser. Express routes its requests to library functions. The store reads and writes a JSON file.">
+    <ve-node id="browser" at="1 1" sub="public/">Browser till</ve-node>
+    <ve-node id="express" at="2 1" sub="server.js" key>Express</ve-node>
+    <ve-node id="business" at="3 1" sub="lib/">Shop rules</ve-node>
+    <ve-node id="config" at="3 2" sub="GST · coupons">config.js</ve-node>
+    <ve-node id="store" at="2 2" sub="lib/store.js">JSON store</ve-node>
+    <ve-node id="db" at="1 2" shape="db">data/db.json</ve-node>
+    <ve-edge from="browser" to="express" label="sends cart" hot/>
+    <ve-edge from="express" to="business" label="calls rules" hot/>
+    <ve-edge from="business" to="config" label="reads rules"/>
+    <ve-edge from="express" to="store" label="loads data"/>
+    <ve-edge from="store" to="db" label="reads/writes"/>
+  </ve-flow>
+  <figcaption><span class="fig-n"></span>Express handles requests, library functions calculate the results, and the store persists them.</figcaption>
+</figure>
+
+<section id="order">
+  <h2>Follow a sale from cart to invoice</h2>
+  <figure class="ve-steps">
+    <p class="mobile-hint">Scroll the diagram to see all five steps.</p>
+    <ve-flow label="Submit the cart, check stock, calculate the bill, save the order, then open the printable invoice.">
+      <ve-node id="submit" at="1 1" sub="Browser" data-s="1">Place order</ve-node>
+      <ve-node id="stock" at="2 1" sub="inventory.js" data-s="2">Check stock</ve-node>
+      <ve-node id="price" at="3 1" sub="pricing.js" key data-s="3">Price cart</ve-node>
+      <ve-node id="save" at="4 1" sub="store.js" data-s="4">Save sale</ve-node>
+      <ve-node id="print" at="5 1" sub="invoice.js" data-s="5">Print invoice</ve-node>
+      <ve-edge from="submit" to="stock" label="posts cart" data-s="2"/>
+      <ve-edge from="stock" to="price" label="passes lines" data-s="3"/>
+      <ve-edge from="price" to="save" label="sets total" data-s="4"/>
+      <ve-edge from="save" to="print" label="offers link" data-s="5"/>
+    </ve-flow>
+    <div class="ve-player">
+      <ol class="ve-cap">
+        <li data-n="1/5">The browser sends product IDs, quantities, the coupon, and payment details to <code>POST /api/orders</code>.</li>
+        <li data-n="2/5">The server reads catalog prices and checks requested quantities against sellable stock.</li>
+        <li data-n="3/5">Checkout applies the coupon, then calculates GST on the discounted lines using their HSN product codes.</li>
+        <li data-n="4/5">For khata sales, the server checks the credit limit and charges the customer’s account. It deducts stock, saves the order and audit entry, and returns <code>201</code>.</li>
+        <li data-n="5/5">Staff can open <code>/orders/:id/invoice</code>. The printable view uses the same pricing calculation as checkout.</li>
+      </ol>
+      <button type="button" data-go="-1" aria-label="Previous step">Back</button>
+      <button type="button" data-play>Play</button>
+      <input type="range" min="1" max="5" value="5" aria-label="Order step">
+      <button type="button" data-go="1" aria-label="Next step">Next</button>
+    </div>
+    <figcaption><span class="fig-n"></span>The order route commits stock and account changes before offering the printable invoice.</figcaption>
+  </figure>
+</section>
+
+<section id="pricing">
+  <h2>A coupon reduces the amount that GST applies to</h2>
+  <figure>
+    <div class="frame receipt-grid">
+      <dl class="receipt" aria-label="Example checkout receipt">
+        <div><dt>Rice subtotal</dt><dd>₹400.00</dd></div>
+        <div><dt>FLAT50 coupon</dt><dd>−₹50.00</dd></div>
+        <div><dt>Taxable amount</dt><dd>₹350.00</dd></div>
+        <div><dt>GST at 5%</dt><dd>+₹17.50</dd></div>
+        <div class="amount"><dt>Amount due</dt><dd>₹367.50</dd></div>
+      </dl>
+      <div>
+        <p class="chart-note">Checkout amounts in rupees</p>
+        <ve-bars unit="" max="400" label="The subtotal is 400 rupees, the taxable amount is 350 rupees, and the final amount due is 367.50 rupees.">
+          <ve-bar value="400">Subtotal</ve-bar>
+          <ve-bar value="350">Taxable</ve-bar>
+          <ve-bar value="367.5" hot>Due</ve-bar>
+        </ve-bars>
+      </div>
+    </div>
+    <figcaption><span class="fig-n"></span>The pricing test checks that a ₹50 coupon brings a ₹400 rice order to ₹367.50 after GST.</figcaption>
+  </figure>
+</section>
+
+<section id="modules">
+  <h2>Where each part lives</h2>
+  <figure>
+    <div class="module-map">
+      <div>
+        <h3>Browser and routes</h3>
+        <dl>
+          <div><dt><code class="file-name">public/</code></dt><dd>Catalog, cart, order register, khata, and audit screens</dd></div>
+          <div><dt><code class="file-name">routes/products.js</code></dt><dd>Catalog and coupons</dd></div>
+          <div><dt><code class="file-name">routes/orders.js</code></dt><dd>Place, list, and cancel orders</dd></div>
+          <div><dt><code class="file-name">routes/customers.js</code></dt><dd>Customer accounts and settlements</dd></div>
+          <div><dt><code class="file-name">routes/reports.js</code></dt><dd>Dashboard, reconciliation, and cart preview</dd></div>
+        </dl>
+      </div>
+      <div>
+        <h3>Shop rules</h3>
+        <dl>
+          <div><dt><code class="file-name">lib/pricing.js</code></dt><dd>Subtotal, discount, GST, and total</dd></div>
+          <div><dt><code class="file-name">lib/coupons.js</code> · <code class="file-name">lib/tax.js</code></dt><dd>Coupon rules and HSN rates</dd></div>
+          <div><dt><code class="file-name">lib/inventory.js</code></dt><dd>Sellable stock and stock deduction</dd></div>
+          <div><dt><code class="file-name">lib/ledger.js</code></dt><dd>Khata credit and repayments</dd></div>
+          <div><dt><code class="file-name">lib/orders.js</code> · <code class="file-name">lib/dates.js</code></dt><dd>Order records and date handling</dd></div>
+        </dl>
+      </div>
+      <div>
+        <h3>Accounting and storage</h3>
+        <dl>
+          <div><dt><code class="file-name">lib/invoice.js</code></dt><dd>Printable HTML invoice</dd></div>
+          <div><dt><code class="file-name">lib/reports.js</code></dt><dd>Dashboard figures and invoice reconciliation</dd></div>
+          <div><dt><code class="file-name">lib/store.js</code></dt><dd>Load and save the database file</dd></div>
+          <div><dt><code class="file-name">config.js</code></dt><dd>Shop details, coupon rules, and GST rates</dd></div>
+          <div><dt><code class="file-name">data/db.json</code></dt><dd>Products, orders, accounts, settlements, and audit entries</dd></div>
+        </dl>
+      </div>
+    </div>
+    <figcaption><span class="fig-n"></span>Routes handle HTTP, while library modules hold the shop’s billing and accounting rules.</figcaption>
+  </figure>
+</section>
+
+<section class="sources" aria-label="Sources">
+  <p class="ve-label caps">Source files</p>
+  <p><a href="https://github.com/programmer290399/shopledger-legacy-workshop/blob/main/server.js">Application entry point</a> · <a href="https://github.com/programmer290399/shopledger-legacy-workshop/blob/main/routes/orders.js">Order route</a> · <a href="https://github.com/programmer290399/shopledger-legacy-workshop/blob/main/lib/invoice.js">Invoice renderer</a> · <a href="https://github.com/programmer290399/shopledger-legacy-workshop/blob/main/test/pricing.test.js">Pricing example</a></p>
+</section>
+</main>
+</body>
+</html>
